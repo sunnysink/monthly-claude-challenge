@@ -101,6 +101,20 @@
   @media(max-width:520px){.panel{padding:18px 16px}}
 
   .acts{display:flex;gap:11px;margin-top:18px;flex-wrap:wrap}
+  .shelf{margin:22px 0 0}
+  .shelf-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .shelf .slbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-dim)}
+  .shelf .how{font-size:13.5px;color:var(--ink-dim);margin-top:8px}
+  .shelf ul{list-style:none;margin-top:8px}
+  .shelf li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid rgba(var(--copper-rgb),.14)}
+  .shelf li:last-child{border-bottom:none}
+  .shelf li b{color:var(--ink);font-weight:600}
+  .shelf .meta{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.06em;color:var(--ink-dim);margin-top:2px}
+  .shelf .row-acts{display:flex;gap:6px;flex:none}
+  .shelf .here{font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--on-accent);background:var(--copper);border-radius:20px;padding:4px 10px;white-space:nowrap}
+  .shelf li.cur{background:rgba(var(--copper-rgb),.12);border-radius:10px;padding-left:12px;padding-right:12px;border-bottom-color:transparent}
+  .shelf li.cur b{color:var(--heading)}
+  .btn.sm{padding:9px 18px;font-size:13px}
   .btn{border:none;border-radius:30px;padding:12px 22px;font-family:var(--sans);font-size:14px;
     font-weight:700;cursor:pointer;transition:transform .18s,box-shadow .18s}
   .btn.copy{background:linear-gradient(135deg,var(--copper),var(--ember));color:var(--on-accent)}
@@ -245,8 +259,10 @@
     <div class="kicker">Soul-Forged Founders · A Free Spark</div>
     <h1>The Sales Tally</h1>
     <div class="sub">Every sale, counted the moment it lands.</div>
-    <p class="lede">Set a goal for one offer, log each sale in a few taps, and watch the total climb. When it's over, leave with a CSV, a thank-you post prompt and a what-worked prompt for Claude.</p>
+    <p class="lede">Set a goal for each offer you are selling, log each sale in a few taps, and watch the total climb. Every offer gets its own tally on your shelf. When it's over, leave with a CSV, a thank-you post prompt and a what-worked prompt for Claude.</p>
   </header>
+
+  <section class="panel shelf" id="shelf" aria-label="Your tallies"></section>
 
   <nav class="steps" id="steps" aria-label="Steps"></nav>
 
@@ -324,9 +340,9 @@
         <div class="acts"><button class="btn copy" id="w-worked" type="button">Copy a what-worked prompt</button></div>
       </div>
       <div class="panel">
-        <h3>Start fresh</h3>
-        <p>Ready for the next offer? Download your CSV first. Starting a new tally clears this goal and every sale on this device.</p>
-        <div class="acts"><button class="btn line" id="w-new" type="button">Start a new tally</button></div>
+        <h3>Your next offer</h3>
+        <p>Selling something else too? Start another tally. This one stays on your shelf at the top of the page, and Open brings it back.</p>
+        <div class="acts"><button class="btn line" id="w-new" type="button">+ Start another tally</button></div>
       </div>
     </div>
     <p class="hint" style="margin-top:14px" id="savenote">Your tally saves in this browser on this device.</p>
@@ -374,12 +390,19 @@
   function round2(n){ return Math.round(n*100)/100; }
 
   function blank(){ return {step:1,goal:null,sales:[]}; }
-  var state, storageOK=true;
-  try{ state=JSON.parse(localStorage.getItem(KEY)); }catch(e){ state=null; storageOK=false; }
-  if(!state || typeof state!=='object' || !Array.isArray(state.sales)) state=blank();
-  if(!state.goal) state.step=1;
-  if(!state.step) state.step=1;
-  function save(){ try{ localStorage.setItem(KEY,JSON.stringify(state)); }catch(e){ storageOK=false; } }
+  /* the shelf: one tally per offer, one of them open */
+  var BOOK='spark-2026-11-sales-tallies', storageOK=true;
+  function norm(t){ if(!t || typeof t!=='object' || !Array.isArray(t.sales)) t=blank(); if(!t.goal) t.step=1; if(!t.step) t.step=1; return t; }
+  var book={cur:'',order:[],tallies:{}};
+  try{ var bk=JSON.parse(localStorage.getItem(BOOK)); if(bk && Array.isArray(bk.order) && bk.tallies && typeof bk.tallies==='object') book=bk; }catch(e){ storageOK=false; }
+  book.order=book.order.filter(function(id){ return book.tallies[id]; });
+  if(!book.order.length){
+    var old=null; try{ old=JSON.parse(localStorage.getItem(KEY)); }catch(e){}
+    var first=uid(); book.order=[first]; book.tallies[first]=norm(old); book.cur=first;
+  }
+  if(!book.tallies[book.cur]) book.cur=book.order[book.order.length-1];
+  var state=norm(book.tallies[book.cur]);
+  function save(){ book.tallies[book.cur]=state; try{ localStorage.setItem(BOOK,JSON.stringify(book)); }catch(e){ storageOK=false; } }
 
   function sym(){ return (state.goal && state.goal.sym) || '$'; }
   function money(n){
@@ -522,7 +545,44 @@
       '<div><div class="amt">'+money(num(x.amount))+'</div><div class="ra"><button class="mini" data-a="edit" type="button">Edit</button><button class="mini" data-a="del" type="button">Delete</button></div></div></li>';
   }
 
+  function totalOf(t){ return round2(t.sales.reduce(function(a,x){return a+num(x.amount);},0)); }
+  function moneyIn(t,n){ var keep=state; state=t; var r=money(n); state=keep; return r; }
+  function renderShelf(){
+    var n=book.order.length;
+    var rows=book.order.slice().reverse().map(function(id){
+      var t=norm(book.tallies[id]), cur=id===book.cur, name=t.goal?t.goal.offer:'New tally';
+      var meta=t.goal?moneyIn(t,totalOf(t))+' of '+moneyIn(t,num(t.goal.goal))+' · '+sales(t.sales.length):'No goal set yet';
+      return '<li class="'+(cur?'cur':'')+'"><span><b>'+esc(name)+'</b><span class="meta">'+esc(meta)+'</span></span><span class="row-acts">'+
+        (cur?'<span class="here">Open below ↓</span>':'<button class="mini" data-open="'+id+'" type="button">Open</button>')+
+        (n>1?'<button class="mini" data-del="'+id+'" type="button" aria-label="Remove '+esc(name)+'">Remove</button>':'')+'</span></li>';
+    }).join('');
+    $('shelf').innerHTML='<div class="shelf-top"><span class="slbl">Your tallies · '+n+' offer'+(n===1?'':'s')+'</span><button class="btn copy sm" data-newtally type="button">+ Start another tally</button></div>'+
+      '<p class="how">Each offer gets its own goal and its own sales. The highlighted one is open below. <b>Open</b> switches to another, right where you left it.</p><ul>'+rows+'</ul>';
+  }
+  function switchTo(id,msg){
+    var was=book.cur;
+    if(was!==id && !state.goal && !state.sales.length && book.order.length>1){ delete book.tallies[was]; book.order=book.order.filter(function(x){ return x!==was; }); }
+    book.cur=id; state=norm(book.tallies[id]); save(); render(); resetForm();
+    window.scrollTo({top:Math.max(0,$('shelf').offsetTop-20),behavior:'smooth'});
+    if(msg) toast(msg);
+  }
+  function newTally(){
+    if(!state.goal && !state.sales.length){ go(1); toast('This one is fresh. Set its goal.'); return; }
+    var id=uid(); book.tallies[id]=blank(); book.order.push(id);
+    switchTo(id,'New tally started. Your last one is on your shelf.');
+  }
+  function removeTally(id){
+    var t=norm(book.tallies[id]), name=t.goal?t.goal.offer:'this tally';
+    if(!confirm('Remove "'+name+'" and its sales from this browser? Download its CSV first if you want to keep them.')) return;
+    delete book.tallies[id]; book.order=book.order.filter(function(x){ return x!==id; });
+    if(!book.order.length){ var f=uid(); book.tallies[f]=blank(); book.order=[f]; }
+    if(id===book.cur){ book.cur=book.order[book.order.length-1]; state=norm(book.tallies[book.cur]); save(); render(); resetForm(); }
+    else { save(); renderShelf(); }
+    toast('Removed.');
+  }
+
   function render(){
+    renderShelf();
     renderSteps();
     fillGoal(); syncSym();
     $('goalline').innerHTML=goalLine();
@@ -717,15 +777,14 @@
     if(!state.sales.length){ toast('Log a sale first'); return; }
     promptSheet('What worked',WORKED());
   });
-  $('w-new').addEventListener('click',function(){
-    if(!confirm('Start a new tally? This clears your goal and every sale on this device. Download your CSV first if you want to keep them.')) return;
-    state=blank(); save(); render(); resetForm(); toast('Fresh tally. Set your next goal.');
-    window.scrollTo({top:0,behavior:'smooth'});
-  });
+  $('w-new').addEventListener('click',newTally);
 
   /* events */
   document.addEventListener('click',function(e){
     var g=e.target.closest('[data-go]'); if(g){ go(+g.getAttribute('data-go')); return; }
+    if(e.target.closest('[data-newtally]')){ newTally(); return; }
+    var op=e.target.closest('[data-open]'); if(op){ switchTo(op.getAttribute('data-open'),'Opened.'); return; }
+    var dl2=e.target.closest('[data-del]'); if(dl2){ removeTally(dl2.getAttribute('data-del')); return; }
     var b=e.target.closest('[data-a]'); if(!b) return;
     var row=b.closest('[data-id]'), x=row&&find(row.getAttribute('data-id')); if(!x) return;
     var a=b.getAttribute('data-a');
